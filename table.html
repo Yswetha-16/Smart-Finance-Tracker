@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Smart Finance Tracker Pro</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+body{
+  margin:0;
+  font-family:'Poppins',sans-serif;
+  background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+  color:white;
+  text-align:center;
+}
+
+h1{margin-top:20px;}
+.container{width:95%;max-width:1100px;margin:auto;}
+
+.card{
+  background:rgba(255,255,255,0.08);
+  padding:20px;
+  border-radius:15px;
+  margin:15px 0;
+  backdrop-filter:blur(12px);
+  box-shadow:0 10px 25px rgba(0,0,0,0.3);
+}
+
+input,select,textarea{
+  width:90%;
+  padding:10px;
+  margin:6px;
+  border:none;
+  border-radius:8px;
+}
+
+button{
+  padding:10px 18px;
+  margin:6px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  background:#ff9800;
+  color:white;
+  font-weight:bold;
+  transition:0.3s;
+}
+
+button:hover{ background:#ffb74d; }
+
+table{
+  width:100%;
+  margin-top:15px;
+  border-collapse:collapse;
+}
+
+th,td{
+  padding:10px;
+  border-bottom:1px solid rgba(255,255,255,0.2);
+}
+
+#dashboard{display:none;}
+
+.flex{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:20px;
+}
+
+canvas{
+  background:white;
+  border-radius:10px;
+  padding:10px;
+  width:450px !important;
+  height:350px !important;
+}
+</style>
+</head>
+
+<body>
+
+<h1>💎 Smart Finance Tracker Pro</h1>
+<div class="container">
+
+<div id="authSection" class="card">
+  <h3>Login / Register</h3>
+  <input type="email" id="email" placeholder="Email"><br>
+  <input type="password" id="password" placeholder="Password"><br>
+  <button onclick="register()">Register</button>
+  <button onclick="login()">Login</button>
+</div>
+
+<div id="dashboard">
+
+<button onclick="logout()">Logout</button>
+
+<div class="card">
+  <h3>Budget & Balance</h3>
+  <input type="number" id="budgetInput" placeholder="Enter Budget">
+  <button onclick="setBudget()">Save Budget</button>
+  <p id="budgetDisplay"></p>
+  <p id="balanceDisplay"></p>
+</div>
+
+<div class="card">
+  <h3>Add Transaction</h3>
+  <input type="text" id="name" placeholder="Name">
+  <textarea id="description" placeholder="Description"></textarea>
+  <input type="number" id="amount" placeholder="Amount">
+  <select id="category">
+    <option>Food</option>
+    <option>Transport</option>
+    <option>Shopping</option>
+    <option>Bills</option>
+    <option>Salary</option>
+    <option>Entertainment</option>
+    <option>Health</option>
+    <option>Education</option>
+    <option>Investment</option>
+    <option>Rent</option>
+    <option>Insurance</option>
+    <option>Other</option>
+  </select>
+  <select id="type">
+    <option value="income">Income</option>
+    <option value="expense">Expense</option>
+  </select>
+  <input type="date" id="month">
+  <button onclick="saveTransaction()">Save</button>
+</div>
+
+<div class="card">
+  <h3>Transactions</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Category</th>
+        <th>Amount</th>
+        <th>Type</th>
+        <th>Date</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="transactionTable"></tbody>
+  </table>
+</div>
+
+<div class="flex">
+  <canvas id="pieChart"></canvas>
+  <canvas id="barChart"></canvas>
+</div>
+
+<div class="card">
+  <h3>🤖 AI Insights</h3>
+  <p id="aiInsights"></p>
+</div>
+
+</div>
+</div>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, addDoc, query, where, getDocs, deleteDoc, doc, setDoc, getDoc }
+from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBbXtbnXHRFc00mVcEQiuixOK1vzKKRks4",
+  authDomain: "smart-expense-tracker-system.firebaseapp.com",
+  projectId: "smart-expense-tracker-system",
+  storageBucket: "smart-expense-tracker-system.firebasestorage.app",
+  messagingSenderId: "531269706032",
+  appId: "1:531269706032:web:ef22d972625fbc3c1fe8f5"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+let currentUser;
+let transactions=[];
+let pieChart,barChart;
+
+// Explicit DOM bindings (modules don't create implicit globals)
+const authSection = document.getElementById('authSection');
+const dashboard = document.getElementById('dashboard');
+
+const email = document.getElementById('email');
+const password = document.getElementById('password');
+
+const budgetInput = document.getElementById('budgetInput');
+const budgetDisplay = document.getElementById('budgetDisplay');
+const balanceDisplay = document.getElementById('balanceDisplay');
+
+const name = document.getElementById('name');
+const description = document.getElementById('description');
+const amount = document.getElementById('amount');
+const category = document.getElementById('category');
+const type = document.getElementById('type');
+const month = document.getElementById('month');
+
+const transactionTable = document.getElementById('transactionTable');
+const aiInsights = document.getElementById('aiInsights');
+
+const pieChartEl = document.getElementById('pieChart');
+const barChartEl = document.getElementById('barChart');
+
+// AI insights helpers
+let aiTimeout = null;
+let lastInsight = '';
+
+onAuthStateChanged(auth,(user)=>{
+  if(user){
+    currentUser=user;
+    authSection.style.display="none";
+    dashboard.style.display="block";
+    loadTransactions();
+    loadBudget();
+  }else{
+    authSection.style.display="block";
+    dashboard.style.display="none";
+  }
+});
+
+window.register=()=>createUserWithEmailAndPassword(auth,email.value,password.value)
+.catch(e=>alert(e.message));
+
+window.login=()=>signInWithEmailAndPassword(auth,email.value,password.value)
+.catch(e=>alert(e.message));
+
+window.logout=()=>signOut(auth);
+
+window.saveTransaction=async()=>{
+  if(!name.value||!amount.value||!month.value){
+    alert("Fill all fields");
+    return;
+  }
+
+  await addDoc(collection(db,"transactions"),{
+    name:name.value,
+    description:description.value,
+    amount:Number(amount.value),
+    category:category.value,
+    type:type.value,
+    date:month.value,
+    user:currentUser.uid
+  });
+
+  name.value=""; amount.value=""; month.value="";
+  loadTransactions();
+};
+
+async function loadTransactions(){
+  transactions=[];
+  transactionTable.innerHTML="";
+
+  const q=query(collection(db,"transactions"),
+    where("user","==",currentUser.uid)
+  );
+
+  const snap=await getDocs(q);
+
+  snap.forEach(d=>{
+    const data=d.data();
+
+    transactions.push({ id:d.id, ...data });
+
+    transactionTable.innerHTML+=`
+      <tr>
+        <td>${data.name}</td>
+        <td>${data.category}</td>
+        <td>₹${data.amount}</td>
+        <td>${data.type}</td>
+        <td>${data.date}</td>
+        <td><button onclick="deleteTransaction('${d.id}')">Delete</button></td>
+      </tr>`;
+  });
+
+  updateCharts();
+}
+
+window.deleteTransaction=async(id)=>{
+  await deleteDoc(doc(db,"transactions",id));
+  loadTransactions();
+};
+
+window.setBudget=async()=>{
+  await setDoc(doc(db,"budgets",currentUser.uid),{
+    budget:Number(budgetInput.value)
+  });
+  loadBudget();
+};
+
+async function loadBudget(){
+  const snap=await getDoc(doc(db,"budgets",currentUser.uid));
+  if(snap.exists()){
+    budgetDisplay.innerText="Budget: ₹"+snap.data().budget;
+  }
+}
+
+function updateCharts(){
+
+  const income=transactions
+    .filter(t=>t.type==="income")
+    .reduce((a,b)=>a+b.amount,0);
+
+  const expense=transactions
+    .filter(t=>t.type==="expense")
+    .reduce((a,b)=>a+b.amount,0);
+
+  const balance=income-expense;
+  balanceDisplay.innerText="Balance: ₹"+balance;
+
+  if(pieChart) pieChart.destroy();
+  if(barChart) barChart.destroy();
+
+  pieChart = new Chart(pieChartEl,{
+    type:'doughnut',
+    data:{
+      labels:['Income','Expense'],
+      datasets:[{
+        data:[income,expense],
+        backgroundColor:['#4CAF50','#F44336']
+      }]
+    }
+  });
+
+  const categories=[...new Set(
+    transactions.filter(t=>t.type==="expense").map(t=>t.category)
+  )];
+
+  const expenseData=categories.map(cat=>
+    transactions
+      .filter(t=>t.category===cat && t.type==="expense")
+      .reduce((a,b)=>a+b.amount,0)
+  );
+
+  barChart = new Chart(barChartEl,{
+    type:'bar',
+    data:{
+      labels:categories,
+      datasets:[{
+        label:'Expenses by Category',
+        data:expenseData,
+        backgroundColor:'#ff9800'
+      }]
+    }
+  });
+
+  scheduleGenerateAI(income,expense,categories,expenseData);
+}
+
+function scheduleGenerateAI(income,expense,categories,expenseData){
+  if(aiTimeout) clearTimeout(aiTimeout);
+  aiTimeout = setTimeout(()=>{
+    generateAI(income,expense,categories,expenseData);
+  },150);
+}
+
+function generateAI(income,expense,categories,expenseData){
+  let msg="";
+  if(expense>income){
+    msg+="⚠ You are overspending.\n";
+  }else{
+    msg+="✅ You are saving money.\n";
+  }
+
+  if(categories.length>0){
+    let i=expenseData.indexOf(Math.max(...expenseData));
+    msg+="📊 Highest expense: "+categories[i]+"\n";
+  }
+
+  // Add a brief recommendation
+  const total = income + expense;
+  if(total>0){
+    const spendPct = ((expense/Math.max(income,1))*100).toFixed(0);
+    msg += `💡 Expense vs income: ${spendPct}%`;
+  }
+
+  // Only update DOM when insight text changes
+  if(msg !== lastInsight){
+    aiInsights.innerText = msg;
+    lastInsight = msg;
+  }
+}
+
+</script>
+</body>
+</html>
